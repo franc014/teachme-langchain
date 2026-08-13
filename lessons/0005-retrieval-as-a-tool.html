@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesson 0005 — Retrieval as a Tool</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<main>
+  <span class="eyebrow">Lesson 0005</span>
+  <h1>Retrieval as a Tool: One Agent, Docs + Actions</h1>
+  <p class="subtitle">Wrap your RAG retriever in a tool so a single agent can search your docs <em>and</em> take actions.</p>
+
+  <div class="callout">
+    <span class="label">Why this matters</span>
+    <p>Lessons 0003 and 0004 gave you two separate skills: retrieval (RAG) and tools (actions). A real support assistant needs <strong>both at once</strong> — it should look up policy text <em>and</em> check an order, in the same conversation, deciding for itself which to do. Wrapping the retriever as a tool is how you fuse them.</p>
+  </div>
+
+  <h2>The idea</h2>
+  <p>Build the retriever exactly like Lesson 0003, then expose it as a tool with <code>@tool</code>. The agent now sees <code>search_faq</code> as just another tool it can choose to call when a question needs policy text.</p>
+
+  <h2>The code</h2>
+  <p>Saved in <code>project/agent_with_retrieval_tool.py</code>.</p>
+  <pre><code># Retriever (from Lesson 0003)
+retriever = vectorstore.as_retriever(search_kwargs={"k": 3})
+
+# Wrap it as a tool. This function captures `retriever` from the
+# enclosing scope (a "closure").
+@tool
+def search_faq(question: str) -> str:
+    """Search the company support FAQ for policy and how-to information."""
+    docs = retriever.invoke(question)
+    return "\n\n".join(d.page_content for d in docs)
+
+@tool
+def get_order_status(order_id: str) -> str:
+    """Look up the current status of a customer order by its ID."""
+    return f"Order {order_id}: shipped 2026-08-01, arriving 2026-08-04."
+
+# Groq is OpenAI-compatible: ChatOpenAI pointed at Groq's base URL.
+# Free key from console.groq.com -> set GROQ_API_KEY in project/.env.
+from langchain_openai import ChatOpenAI
+model = ChatOpenAI(
+    model="qwen/qwen3.6-27b",
+    base_url="https://api.groq.com/openai/v1",
+    api_key=os.getenv("GROQ_API_KEY"),
+    temperature=0,
+)
+
+agent = create_agent(
+    model=model,
+    tools=[search_faq, get_order_status],
+    system_prompt="You are a support assistant. Use search_faq for policy questions and get_order_status for order lookups.",
+)
+
+result = agent.invoke({"messages": [{"role": "user",
+    "content": "What is our refund policy, and status of order A123?"}]})
+print(result["messages"][-1].content)  # flatten the text blocks</code></pre>
+
+  <div class="callout">
+    <span class="label">Run it (needs your keys)</span>
+    <p>From <code>project/</code>:</p>
+    <pre><code>./.venv/bin/python agent_with_retrieval_tool.py</code></pre>
+    <p>Expected: the agent calls <em>both</em> tools — citing the 30-day refund policy from the FAQ <em>and</em> the order status — in one answer.</p>
+    <p><strong>Keys:</strong> <code>GROQ_API_KEY</code> (free from <a href="https://console.groq.com/keys">console.groq.com</a>) for chat; <code>COHERE_API_KEY</code> (free from <a href="https://cohere.com">cohere.com</a>) for the retriever's embeddings. Chat runs on Groq; embeddings run on Cohere — so this lesson needs <em>no</em> Google key. A fully local alternative is Ollama (see the commented option in the demo file).</p>
+  </div>
+
+  <h2>Check your understanding</h2>
+
+  <div class="quiz">
+    <script type="application/json">
+    {
+      "q": "Wrapping the retriever as a search_faq tool lets the agent...",
+      "options": ["Train the model on your docs", "Decide when to look up docs on its own", "Delete the vector store", "Avoid using any tools"],
+      "answer": 1,
+      "explain": "The agent treats search_faq as just another tool and chooses to call it when a question needs policy text."
+    }
+    </script>
+  </div>
+
+  <div class="quiz">
+    <script type="application/json">
+    {
+      "q": "In our combined agent, what two capabilities does one agent have?",
+      "options": ["Only casual chatting", "Retrieval (docs) and actions (tools)", "Only creating embeddings", "Only streaming tokens"],
+      "answer": 1,
+      "explain": "It can search the FAQ (RAG) and call action tools like get_order_status in one conversation."
+    }
+    </script>
+  </div>
+
+  <div class="quiz">
+    <script type="application/json">
+    {
+      "q": "search_faq captures the retriever via a...",
+      "options": ["Global variable only", "Closure (enclosing scope)", "Class inheritance", "A required import"],
+      "answer": 1,
+      "explain": "The tool function is defined where retriever exists, so it captures retriever from the enclosing scope — a closure."
+    }
+    </script>
+  </div>
+
+  <h2>What you just built</h2>
+  <p>The core of your support assistant: a single agent that retrieves from your docs <strong>and</strong> takes actions. Two gaps remain for a real product: it doesn't remember past turns (memory), and it acts without a human's okay (human-in-the-loop). Both are next.</p>
+
+  <hr class="div">
+  <p><strong>Primary source to read (8 min):</strong> <a href="https://docs.langchain.com/oss/python/langchain/agents">LangChain Agents docs</a> — tools and the agent loop (same page as Lesson 0004).</p>
+  <p>Reference: <a href="../reference/glossary.html">Core Concepts glossary</a> · Previous: <a href="0004-tool-use.html">Lesson 0004 — Tool Use</a></p>
+
+  <div class="reminder">
+    <strong>Ask me anything.</strong> Your teacher (this agent) can add chat memory so the agent recalls earlier turns, or human-in-the-loop approval before tools run. Just ask.
+  </div>
+</main>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

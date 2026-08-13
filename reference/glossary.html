@@ -32,8 +32,8 @@
     </tr>
     <tr>
       <td><strong>Model</strong></td>
-      <td>A chat model (<code>ChatOpenAI</code>, <code>ChatAnthropic</code>, <code>ChatGoogleGenerativeAI</code>…) wrapped as a Runnable.</td>
-      <td>Whenever you call an LLM.</td>
+      <td>A chat model (<code>ChatOpenAI</code>, <code>ChatAnthropic</code>, <code>ChatGoogleGenerativeAI</code>…) wrapped as a Runnable. Groq is OpenAI-compatible: use <code>ChatOpenAI</code> with <code>base_url="https://api.groq.com/openai/v1"</code>.</td>
+      <td>Whenever you call an LLM. Free chat: Groq, Ollama (local). Free embeddings: Cohere (<code>CohereEmbeddings</code>, reads <code>COHERE_API_KEY</code>), Ollama (<code>OllamaEmbeddings</code>).</td>
     </tr>
     <tr>
       <td><strong>Output Parser</strong></td>
@@ -51,6 +51,11 @@
       <td>Agents — letting the model take actions / fetch live data.</td>
     </tr>
   </table>
+
+  <h2>What is a Runnable?</h2>
+  <p>A <strong>Runnable</strong> is the one interface every LangChain component shares: it can be <code>.invoke(input)</code>d (run once), and usually also <code>.stream()</code>, <code>.batch()</code>, and async variants. Because everything is a Runnable, you can join pieces with <code>|</code> and LangChain runs the result.</p>
+  <p>Everything you use is a Runnable: a prompt, a model, an output parser, a retriever, <code>RunnablePassthrough()</code>, a dict of Runnables (RunnableParallel), and a whole chain like <code>prompt | model | parser</code> — which is itself one Runnable. <strong>A chain is just Runnables made of Runnables.</strong></p>
+  <p>The pipe <code>|</code> means: take the left Runnable's output and feed it as the right Runnable's input (it calls <code>.invoke()</code> under the hood).</p>
 
   <h2>The agent loop (your end goal)</h2>
   <div class="callout">
@@ -100,6 +105,34 @@
     <tr><td>ai</td><td><code>AIMessage</code></td><td>Model output (may contain <code>tool_calls</code>).</td></tr>
     <tr><td>tool</td><td><code>ToolMessage</code></td><td>Result of a tool call, sent back to the model.</td></tr>
   </table>
+
+  <h2>Memory: checkpointer + thread_id</h2>
+  <p>Because <code>create_agent</code> returns a LangGraph graph, conversation memory is added with a <strong>checkpointer</strong> plus a <strong>thread_id</strong>:</p>
+  <pre><code>agent = create_agent(..., checkpointer=MemorySaver())
+result = agent.invoke({"messages":[...]}, {"configurable":{"thread_id":"user-1"}})</code></pre>
+  <ul>
+    <li>The <strong>checkpointer</strong> persists the graph's state (the message history) between calls.</li>
+    <li>The <strong>thread_id</strong> identifies which conversation to load. Reuse the same id across turns and the agent recalls earlier messages — so "that order" resolves to a prior order id.</li>
+    <li>Without a checkpointer, every <code>.invoke</code> starts fresh and forgets everything.</li>
+  </ul>
+
+  <h2>Human-in-the-loop: interrupts</h2>
+  <p>Build the agent with <code>interrupt_before=["tools"]</code> to pause right before any tool executes. A human then inspects the planned tool call (in the last <code>AIMessage.tool_calls</code>) and either approves or denies:</p>
+  <pre><code>agent = create_agent(..., interrupt_before=["tools"], checkpointer=MemorySaver())
+paused = agent.invoke({"messages":[...]}, config)   # stops before the tool
+
+# APPROVE -> tool runs
+agent.invoke(Command(resume=True), config)
+
+# DENY -> tool never runs; inject a denial as its result
+ai = paused["messages"][-1]
+agent.update_state(config,
+    {"messages":[ToolMessage(content="Denied.", tool_call_id=ai.tool_calls[0]["id"])]},
+    as_node="tools")</code></pre>
+  <ul>
+    <li>Resuming with <code>Command(resume=True)</code> proceeds and runs the tool.</li>
+    <li>To <strong>deny</strong>, inject a denial <code>ToolMessage</code> via <code>update_state(..., as_node="tools")</code> — the tool is skipped and the model sees the denial.</li>
+  </ul>
 
   <hr class="div">
   <div class="reminder">

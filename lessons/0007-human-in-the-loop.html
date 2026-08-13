@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesson 0007 — Human-in-the-Loop</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<main>
+  <span class="eyebrow">Lesson 0007</span>
+  <h1>Human-in-the-Loop: Approve Before Tools Run</h1>
+  <p class="subtitle">Pause the agent right before a tool executes so a human can inspect and approve (or deny) the action.</p>
+
+  <div class="callout">
+    <span class="label">Why this matters</span>
+    <p>Tools can do real things — refund money, send email, delete data. You rarely want an LLM doing that with no gate. <strong>Human-in-the-loop (HITL)</strong> puts a pause before the tool runs: a human reviews the planned action and says yes or no.</p>
+  </div>
+
+  <h2>The idea</h2>
+  <p>Build the agent with <code>interrupt_before=["tools"]</code> and a checkpointer. When the model decides to call a tool, the graph stops <em>before</em> running it. You inspect the planned tool call (in the last message), then either:</p>
+  <ul>
+    <li><strong>Approve</strong> → <code>agent.invoke(Command(resume=True), config)</code> runs the tool.</li>
+    <li><strong>Deny</strong> → inject a denial as the tool's result via <code>update_state(..., as_node="tools")</code>; the tool never runs.</li>
+  </ul>
+
+  <h2>The code</h2>
+  <p>Saved in <code>project/agent_with_hitl.py</code>.</p>
+  <pre><code>from langchain_core.messages import ToolMessage
+from langgraph.types import Command
+from langchain_openai import ChatOpenAI
+
+# Groq is OpenAI-compatible: ChatOpenAI pointed at Groq's base URL.
+model = ChatOpenAI(
+    model="qwen/qwen3.6-27b",
+    base_url="https://api.groq.com/openai/v1",
+    api_key=os.getenv("GROQ_API_KEY"),
+    temperature=0,
+)
+
+agent = create_agent(
+    model=model,
+    tools=[get_order_status],
+    system_prompt="You are a support assistant. Use tools to answer.",
+    checkpointer=MemorySaver(),
+    interrupt_before=["tools"],   # <-- pause before any tool
+)
+
+config = {"configurable": {"thread_id": "hitl-1"}}
+paused = agent.invoke({"messages":[{"role":"user",
+    "content":"Look up order A123."}]}, config)
+
+plan = paused["messages"][-1].tool_calls   # inspect the planned call
+print("PLANNED:", plan)
+
+# APPROVE
+approved = agent.invoke(Command(resume=True), config)
+
+# DENY (tool never runs; model sees a denial result)
+ai = paused["messages"][-1]
+tcid = ai.tool_calls[0]["id"]
+agent.update_state(
+    config,
+    {"messages":[ToolMessage(content="Denied by operator.", tool_call_id=tcid)]},
+    as_node="tools",
+)
+denied = agent.invoke(None, config)</code></pre>
+
+  <div class="callout">
+    <span class="label">Run it (needs your key)</span>
+    <p>From <code>project/</code>:</p>
+    <pre><code>./.venv/bin/python agent_with_hitl.py</code></pre>
+    <p>Expected: the <strong>approve</strong> branch returns the real order status; the <strong>deny</strong> branch returns a message that the request was denied, with the tool never executing.</p>
+    <p><strong>Key:</strong> <code>GROQ_API_KEY</code> (free from <a href="https://console.groq.com/keys">console.groq.com</a>) in <code>project/.env</code>.</p>
+  </div>
+
+  <h2>Check your understanding</h2>
+
+  <div class="quiz">
+    <script type="application/json">
+    {
+      "q": "interrupt_before=['tools'] ...",
+      "options": ["Deletes the tools", "Pauses the agent before any tool executes", "Runs the tool twice", "Speeds up the model"],
+      "answer": 1,
+      "explain": "The graph stops right before the tools node so a human can inspect the plan."
+    }
+    </script>
+  </div>
+
+  <div class="quiz">
+    <script type="application/json">
+    {
+      "q": "To APPROVE the paused tool call, you resume with...",
+      "options": ["Command(resume=True)", "Command(resume=False)", "agent.invoke(None) only", "update_state"],
+      "answer": 0,
+      "explain": "Command(resume=True) tells the graph to proceed and run the tool."
+    }
+    </script>
+  </div>
+
+  <div class="quiz">
+    <script type="application/json">
+    {
+      "q": "To DENY without running the tool, you...",
+      "options": ["Call the tool manually", "Inject a denial ToolMessage via update_state(as_node='tools')", "Lower the temperature", "Delete the thread_id"],
+      "answer": 1,
+      "explain": "update_state with a denial ToolMessage (as_node='tools') feeds a 'denied' result so the tool never runs."
+    }
+    </script>
+  </div>
+
+  <h2>You now have the full support assistant</h2>
+  <p>RAG retrieval as a tool (0005) + chat memory (0006) + human approval (0007) is the production shape of a support/QA agent: it searches your docs, remembers the conversation, and asks a human before doing anything risky. From here you could deploy it, add streaming, or connect real APIs.</p>
+
+  <hr class="div">
+  <p><strong>Primary source to read (10 min):</strong> <a href="https://docs.langchain.com/oss/python/langgraph/concepts/human_in_the_loop">LangGraph Human-in-the-Loop</a> — interrupts and resuming.</p>
+  <p>Reference: <a href="../reference/glossary.html">Core Concepts glossary</a> · Previous: <a href="0006-chat-memory.html">Lesson 0006 — Chat Memory</a></p>
+
+  <div class="reminder">
+    <strong>Ask me anything.</strong> Your teacher (this agent) can help you deploy this, add streaming, or wire real APIs. Just ask.
+  </div>
+</main>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

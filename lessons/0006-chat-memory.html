@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesson 0006 — Chat Memory</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<main>
+  <span class="eyebrow">Lesson 0006</span>
+  <h1>Chat Memory: The Agent Remembers Earlier Turns</h1>
+  <p class="subtitle">A support chat needs context — so the agent can resolve "that order" from a previous turn.</p>
+
+  <div class="callout">
+    <span class="label">Why this matters</span>
+    <p>In Lessons 0004–0005 the agent forgot everything between calls. A real support assistant must recall what was said: "Look up order A123" then "is <em>that</em> order refund-eligible?" needs the agent to remember A123. That is <strong>memory</strong>.</p>
+  </div>
+
+  <h2>The idea</h2>
+  <p>Because <code>create_agent</code> returns a LangGraph graph, you add memory with a <strong>checkpointer</strong> plus a <strong>thread_id</strong>. The checkpointer saves the conversation state; the <code>thread_id</code> identifies which conversation. Reuse the same <code>thread_id</code> across turns and the agent loads its prior messages automatically.</p>
+
+  <h2>The code</h2>
+  <p>Saved in <code>project/agent_with_memory.py</code>.</p>
+  <pre><code>from langgraph.checkpoint.memory import MemorySaver
+from langchain.agents import create_agent
+from langchain_openai import ChatOpenAI
+
+# Groq is OpenAI-compatible: ChatOpenAI pointed at Groq's base URL.
+model = ChatOpenAI(
+    model="qwen/qwen3.6-27b",
+    base_url="https://api.groq.com/openai/v1",
+    api_key=os.getenv("GROQ_API_KEY"),
+    temperature=0,
+)
+
+agent = create_agent(
+    model=model,
+    tools=[get_order_status, check_refund_eligibility],
+    system_prompt="You are a support assistant. Use tools to answer.",
+    checkpointer=MemorySaver(),   # <-- enables memory
+)
+
+config = {"configurable": {"thread_id": "user-1"}}  # same id every turn
+
+turn1 = agent.invoke({"messages":[{"role":"user",
+    "content":"Look up order A123 for me."}]}, config)
+# Agent now knows A123.
+
+turn2 = agent.invoke({"messages":[{"role":"user",
+    "content":"Is that order refund-eligible if returned on 2026-08-10?"}]}, config)
+# "that order" -> A123, resolved from memory.</code></pre>
+
+  <div class="callout">
+    <span class="label">Run it (needs your key)</span>
+    <p>From <code>project/</code>:</p>
+    <pre><code>./.venv/bin/python agent_with_memory.py</code></pre>
+    <p>Expected: Turn 2 answers about <strong>A123</strong> without you repeating the order id — proof the agent remembered.</p>
+    <p><strong>Key:</strong> <code>GROQ_API_KEY</code> (free from <a href="https://console.groq.com/keys">console.groq.com</a>) in <code>project/.env</code>.</p>
+  </div>
+
+  <h2>Check your understanding</h2>
+
+  <div class="quiz">
+    <script type="application/json">
+    {
+      "q": "Chat memory lets the agent...",
+      "options": ["Remember earlier turns in the same thread", "Forget everything each turn", "Train a new model", "Store your API key"],
+      "answer": 0,
+      "explain": "A checkpointer + thread_id persists the message history so later turns resolve references like 'that order'."
+    }
+    </script>
+  </div>
+
+  <div class="quiz">
+    <script type="application/json">
+    {
+      "q": "In create_agent, memory is enabled by passing a...",
+      "options": ["temperature=0", "checkpointer=MemorySaver() and a thread_id in config", "max_tokens only", "system_prompt only"],
+      "answer": 1,
+      "explain": "The checkpointer stores state; the thread_id tells it which conversation to load."
+    }
+    </script>
+  </div>
+
+  <div class="quiz">
+    <script type="application/json">
+    {
+      "q": "Across turns, you must reuse the same...",
+      "options": ["model object", "thread_id in the config", "API key string", "temperature value"],
+      "answer": 1,
+      "explain": "The thread_id identifies the conversation; the checkpointer loads its prior state from it."
+    }
+    </script>
+  </div>
+
+  <h2>What you just built</h2>
+  <p>A conversational agent that keeps context across turns — the second pillar of a real support assistant. The last gap is safety: right now the agent acts on its own. Next, we add a human approval gate before tools run.</p>
+
+  <hr class="div">
+  <p><strong>Primary source to read (8 min):</strong> <a href="https://docs.langchain.com/oss/python/langchain/agents">LangChain Agents docs</a> — the checkpointer / memory section (same page as Lesson 0004).</p>
+  <p>Reference: <a href="../reference/glossary.html">Core Concepts glossary</a> · Previous: <a href="0005-retrieval-as-a-tool.html">Lesson 0005 — Retrieval as a Tool</a></p>
+
+  <div class="reminder">
+    <strong>Ask me anything.</strong> Your teacher (this agent) can add a human-in-the-loop approval gate before tools run. Just ask.
+  </div>
+</main>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>
