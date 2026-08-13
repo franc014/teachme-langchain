@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesson 0003 — RAG: Answering Over Your Own Docs</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<main>
+  <span class="eyebrow">Lesson 0003</span>
+  <h1>RAG: Answering Over Your Own Docs</h1>
+  <p class="subtitle">Retrieve relevant text, drop it into the <code>{context}</code> slot from Lesson 0002, and let the model answer from your data.</p>
+
+  <div class="callout">
+    <span class="label">Why this matters</span>
+    <p>This is the core of your support / QA assistant. A plain model answers from training memory and makes things up. <strong>RAG</strong> (Retrieval-Augmented Generation) first fetches the right passages from your documents, then the model answers <em>only</em> from them. That's how you get answers grounded in your own policy, docs, and knowledge base.</p>
+  </div>
+
+  <h2>The pipeline (5 steps)</h2>
+  <ol class="steps">
+    <li><strong>Load</strong> your document into a <code>Document</code>.</li>
+    <li><strong>Split</strong> it into chunks small enough to retrieve and fit in context.</li>
+    <li><strong>Embed + store</strong>: turn each chunk into a vector with Google's embedding model and keep them in a vector store.</li>
+    <li><strong>Retrieve</strong>: for a question, find the <code>k</code> most similar chunks.</li>
+    <li><strong>Generate</strong>: put those chunks into the <code>{context}</code> slot and run the chain.</li>
+  </ol>
+
+  <h2>The code</h2>
+  <p>Saved in <code>project/rag_demo.py</code> with a sample FAQ in <code>project/docs/support_faq.txt</code>. The code numbers its own stages 1–6; the conceptual pipeline above is those same five stages compressed. The one genuinely new idea is <strong>step 6 in the code</strong> — the retriever fills the <code>{context}</code> slot automatically, instead of you pasting text by hand.</p>
+  <pre><code>from langchain_core.documents import Document
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
+from langchain_core.vectorstores import InMemoryVectorStore
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.runnables import RunnablePassthrough
+
+# 1-2. Load + split
+with open("docs/support_faq.txt", encoding="utf-8") as f:
+    doc = Document(page_content=f.read())
+chunks = RecursiveCharacterTextSplitter(
+    chunk_size=500, chunk_overlap=50
+).split_documents([doc])
+
+# 3. Embed + store  (gemini-embedding-001 is the 2026 Google model)
+embeddings = GoogleGenerativeAIEmbeddings(model="gemini-embedding-001")
+vectorstore = InMemoryVectorStore.from_documents(chunks, embeddings)
+retriever = vectorstore.as_retriever(search_kwargs={"k": 3})
+
+# 4. Prompt reuses the {context} slot from Lesson 0002
+prompt = ChatPromptTemplate.from_messages([
+    ("system", "You are a support assistant. Answer ONLY from the context."),
+    ("human", "Context:\n{context}\n\nQuestion: {question}"),
+])
+
+def format_docs(docs):
+    return "\n\n".join(d.page_content for d in docs)
+
+# 5. RAG chain: retriever fills {context}; question passes through
+model = ChatGoogleGenerativeAI(model="gemini-flash-latest", temperature=0)
+rag_chain = (
+    {"context": retriever | format_docs, "question": RunnablePassthrough()}
+    | prompt | model | StrOutputParser()
+)
+
+print(rag_chain.invoke("How long do I have to return an item?"))
+</code></pre>
+
+  <div class="callout">
+    <span class="label">Run it (needs your key)</span>
+    <p>Unlike Lesson 0002, this calls the API (for embeddings and the answer), so <code>GOOGLE_API_KEY</code> must be set. From <code>project/</code>:</p>
+    <pre><code>./.venv/bin/python rag_demo.py</code></pre>
+    <p>Expected: a grounded answer citing the 30-day return window and free return shipping — pulled from <code>support_faq.txt</code>, not from memory.</p>
+  </div>
+
+  <div class="callout warn">
+    <span class="label">Model churn reminder</span>
+    <p>Just like chat models, embedding models get deprecated. We verified <code>gemini-embedding-001</code> works in 2026; <code>text-embedding-004</code> now 404s. If embeddings ever 404, switch to the current model on Google's model list.</p>
+  </div>
+
+  <h2>Check your understanding</h2>
+
+  <div class="quiz">
+    <script type="application/json">
+    {
+      "q": "In RAG, what does the retriever actually do?",
+      "options": ["Writes the final answer", "Finds document chunks relevant to the question", "Trains the model on your data", "Generates the embedding vectors"],
+      "answer": 1,
+      "explain": "It searches the vector store for chunks similar to the question and feeds them in as context."
+    }
+    </script>
+  </div>
+
+  <div class="quiz">
+    <script type="application/json">
+    {
+      "q": "What do embeddings turn text into?",
+      "options": ["A random string", "Vectors (numbers) that capture meaning", "An image file", "A SQL database table"],
+      "answer": 1,
+      "explain": "Embeddings map text to vectors so similar meaning becomes nearby points in space."
+    }
+    </script>
+  </div>
+
+  <div class="quiz">
+    <script type="application/json">
+    {
+      "q": "In our RAG chain, what fills the {context} slot?",
+      "options": ["The system prompt text", "retriever | format_docs", "The API key value", "The model temperature"],
+      "answer": 1,
+      "explain": "The retriever fetches similar chunks and format_docs joins them into the context string."
+    }
+    </script>
+  </div>
+
+  <h2>What you just built</h2>
+  <p>A working RAG assistant: it answers questions from a document instead of from memory. Swap <code>docs/support_faq.txt</code> for your own files (PDFs, help center, policies) and it still works. Next we'll add <strong>tool use</strong> so the agent can also take actions — the other half of your mission.</p>
+
+  <hr class="div">
+  <p><strong>Primary source to read (10 min):</strong> <a href="https://docs.langchain.com/oss/python/langchain/rag">LangChain RAG guide</a> — conceptual overview and the retrieval → generation flow.</p>
+  <p>Reference: <a href="../reference/glossary.html">Core Concepts glossary</a> · Previous: <a href="0002-prompt-patterns.html">Lesson 0002 — Prompt Patterns</a></p>
+
+  <div class="reminder">
+    <strong>Ask me anything.</strong> Your teacher (this agent) can show how to load PDFs, add a re-ranker, or wire this into a chat loop. Just ask.
+  </div>
+</main>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

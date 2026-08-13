@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesson 0004 — Tool Use: Agents That Take Action</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<main>
+  <span class="eyebrow">Lesson 0004</span>
+  <h1>Tool Use: Agents That Take Action</h1>
+  <p class="subtitle">Give your assistant functions it can call — look up an order, check a policy — and let it decide when to use them.</p>
+
+  <div class="callout">
+    <span class="label">Why this matters</span>
+    <p>Lesson 0003 taught the assistant to <em>read</em> your docs (RAG). This lesson teaches it to <em>act</em>. A real support assistant doesn't just answer from text — it checks an order's status, calls an API, or runs a calculation. That requires <strong>tools</strong>, and the loop that drives them is what makes it an <strong>agent</strong>.</p>
+  </div>
+
+  <h2>Two ideas</h2>
+  <ol class="steps">
+    <li><strong>A tool</strong> is a plain Python function with a docstring and type hints. LangChain turns it into a schema the model can call via the <code>@tool</code> decorator.</li>
+    <li><strong>An agent</strong> is a model + a harness (the tools + prompt) that runs the <em>agent loop</em>: the model emits tool calls → you run them → send results back → repeat until it can answer. (See the glossary's "agent loop".)</li>
+  </ol>
+
+  <h2>The code</h2>
+  <p>Saved in <code>project/tools_demo.py</code>. We define two mock support tools and compile an agent with the current <code>create_agent</code> factory (the 2026 replacement for the old <code>AgentExecutor</code>).</p>
+  <pre><code>from langchain.agents import create_agent
+from langchain_core.tools import tool
+from langchain_google_genai import ChatGoogleGenerativeAI
+from dotenv import load_dotenv
+load_dotenv()
+
+@tool
+def get_order_status(order_id: str) -> str:
+    """Look up the current status of a customer order by its ID."""
+    return f"Order {order_id}: shipped 2026-08-01, arriving 2026-08-04."
+
+@tool
+def check_refund_eligibility(order_id: str, return_date: str) -> str:
+    """Check whether an order is eligible for a refund given its return date (YYYY-MM-DD)."""
+    return f"Order {order_id}: eligible for refund (within 30 days)."
+
+model = ChatGoogleGenerativeAI(model="gemini-flash-latest", temperature=0)
+agent = create_agent(
+    model=model,
+    tools=[get_order_status, check_refund_eligibility],
+    system_prompt="You are a support assistant. Use the available tools to answer accurately.",
+)
+
+result = agent.invoke({"messages": [{"role": "user",
+    "content": "Status of order A123, and refund-eligible if returned 2026-08-10?"}]})
+print(result["messages"][-1].content)  # final answer (a text block)</code></pre>
+
+  <div class="callout">
+    <span class="label">Run it (needs your key)</span>
+    <p>From <code>project/</code>:</p>
+    <pre><code>./.venv/bin/python tools_demo.py</code></pre>
+    <p>Expected: the agent calls <em>both</em> tools and answers, e.g. <em>"Order A123 has been shipped… eligible for a full refund if returned Aug 10."</em> You can watch it reason step by step.</p>
+  </div>
+
+  <div class="callout">
+    <span class="label">Bridge to Lesson 0003</span>
+    <p>Your RAG retriever from Lesson 0003 can be wrapped as a tool too — e.g. a <code>search_faq(question)</code> tool. Then one agent combines <strong>retrieval + actions</strong>: the exact shape of a production support assistant.</p>
+  </div>
+
+  <h2>Check your understanding</h2>
+
+  <div class="quiz">
+    <script type="application/json">
+    {
+      "q": "In LangChain, what does the @tool decorator do?",
+      "options": ["Makes the model run faster", "Turns a Python function into a callable tool with a schema", "Deletes an existing tool", "Imports the agent framework"],
+      "answer": 1,
+      "explain": "It reads the function name, docstring, and type hints to build a schema the model can call."
+    }
+    </script>
+  </div>
+
+  <div class="quiz">
+    <script type="application/json">
+    {
+      "q": "What is the agent loop?",
+      "options": ["A for-loop over a list of messages", "Model calls tools, results return, repeat until done", "A way to train the model", "A type of vector store"],
+      "answer": 1,
+      "explain": "The model emits tool calls; they run and the results go back; the model continues until it can answer."
+    }
+    </script>
+  </div>
+
+  <div class="quiz">
+    <script type="application/json">
+    {
+      "q": "Which is the current (2026) way to build an agent?",
+      "options": ["AgentExecutor", "create_agent", "LLMChain", "RunnablePassthrough"],
+      "answer": 1,
+      "explain": "create_agent is the current factory (it compiles a LangGraph agent). AgentExecutor is legacy."
+    }
+    </script>
+  </div>
+
+  <h2>What you just built</h2>
+  <p>An agent that decides when to call functions and reasons over their results — the action half of your support assistant. Combined with Lesson 0003's retrieval, you now have both pillars: <strong>knowledge (RAG)</strong> and <strong>action (tools)</strong>.</p>
+
+  <hr class="div">
+  <p><strong>Primary source to read (10 min):</strong> <a href="https://docs.langchain.com/oss/python/langchain/agents">LangChain Agents docs</a> — the <code>create_agent</code> factory, tools, and middleware.</p>
+  <p>Reference: <a href="../reference/glossary.html">Core Concepts glossary</a> (see "agent loop") · Previous: <a href="0003-rag-over-your-docs.html">Lesson 0003 — RAG</a></p>
+
+  <div class="reminder">
+    <strong>Ask me anything.</strong> Your teacher (this agent) can show how to wrap your RAG retriever as a tool, add human-in-the-loop approval, or persist chat history. Just ask.
+  </div>
+</main>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

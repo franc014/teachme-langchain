@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesson 0001 — Your First LangChain Chain</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<main>
+  <span class="eyebrow">Lesson 0001</span>
+  <h1>Your First LangChain Chain</h1>
+  <p class="subtitle">The one shape every LangChain app is built from: <code>prompt | model | parser</code>.</p>
+
+  <div class="callout">
+    <span class="label">Why this matters</span>
+    <p>Your goal is a support / QA assistant that answers over your own docs. Before RAG and tools, you need the <strong>core shape</strong> of a LangChain program. Everything we build later is just more pieces joined with the same <code>|</code> operator. Get this, and the rest is composition.</p>
+  </div>
+
+  <h2>The mental model</h2>
+  <p>A chain is a pipeline of <strong>Runnables</strong> (things that can be <code>.invoke()</code>d). Three pieces:</p>
+  <ol class="steps">
+    <li><strong>Prompt</strong> — a template with slots (e.g. <code>{question}</code>). Turns your variables into messages.</li>
+    <li><strong>Model</strong> — a chat model (e.g. <code>ChatOpenAI</code>) wrapped as a Runnable. This is the LLM call.</li>
+    <li><strong>Output parser</strong> — turns the model's raw message into clean text (or a structured object).</li>
+  </ol>
+  <p>You join them with the pipe operator: <code>prompt | model | parser</code>. That <em>is</em> LCEL (LangChain Expression Language). It replaces the old, deprecated <code>LLMChain</code>.</p>
+
+  <h2>The code</h2>
+  <p>Here is the whole program (already saved in <code>project/main.py</code>):</p>
+  <pre><code>from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.output_parsers import StrOutputParser
+
+prompt = ChatPromptTemplate.from_messages([
+    ("system", "You are a concise, friendly support assistant."),
+    ("human", "{question}"),
+])
+model  = ChatGoogleGenerativeAI(model="gemini-flash-latest", temperature=0)
+parser = StrOutputParser()
+
+chain = prompt | model | parser          # &lt;-- LCEL
+
+answer = chain.invoke({"question": "What is a refund policy?"})
+print(answer)</code></pre>
+
+  <div class="callout">
+    <span class="label">Run it</span>
+    <p>Your environment is already set up (we use <strong>Gemini</strong>, which has a free tier). The only missing piece is an API key:</p>
+    <ol class="steps">
+      <li>Get a free key at <a href="https://aistudio.google.com/apikey">aistudio.google.com/apikey</a> (Google AI Studio, no card required).</li>
+      <li>Open <code>project/.env</code> and paste it after <code>GOOGLE_API_KEY=</code>.</li>
+      <li>Run it:
+        <pre><code>cd project
+./.venv/bin/python main.py</code></pre>
+      </li>
+    </ol>
+  </div>
+
+  <h2>Check your understanding</h2>
+  <p>No key needed for this part — just recall. (These build long-term memory far better than re-reading.)</p>
+
+  <div class="quiz">
+    <script type="application/json">
+    {
+      "q": "In LCEL, what does the pipe operator (|) do?",
+      "options": ["Runs code in parallel", "Connects Runnables into a chain", "Imports a Python package", "Deletes the last message"],
+      "answer": 1,
+      "explain": "The pipe composes Runnables left-to-right: output of one becomes input to the next."
+    }
+    </script>
+  </div>
+
+  <div class="quiz">
+    <script type="application/json">
+    {
+      "q": "Which component turns the model output into plain text?",
+      "options": ["ChatPromptTemplate", "StrOutputParser", "ChatOpenAI", "ToolMessage"],
+      "answer": 1,
+      "explain": "StrOutputParser converts the model's message object into a clean string."
+    }
+    </script>
+  </div>
+
+  <div class="quiz">
+    <script type="application/json">
+    {
+      "q": "Which is the current, non-deprecated way to build a chain?",
+      "options": ["LLMChain class", "AgentExecutor", "LCEL with |", "A plain while loop"],
+      "answer": 2,
+      "explain": "LCEL (prompt | model | parser) is the standard. LLMChain is deprecated."
+    }
+    </script>
+  </div>
+
+  <h2>What you just built</h2>
+  <p>You now have a runnable LangChain program and the single most important mental model in the framework: <strong>compose Runnables with <code>|</code></strong>. Next lesson we'll add <em>your own data</em> (retrieval / RAG) — the heart of a QA assistant.</p>
+
+  <hr class="div">
+  <div class="callout warn">
+    <span class="label">Troubleshooting</span>
+    <p><strong>404 NOT_FOUND: model no longer available to new users.</strong> Google retires specific model IDs for new API keys. The fix is to use the <code>gemini-flash-latest</code> alias (always points to the newest Flash) instead of a pinned name like <code>gemini-2.5-flash</code>. Check the <a href="https://ai.google.dev/gemini-api/docs/models">current model list</a> if a model 404s.</p>
+    <p><strong>ModuleNotFoundError</strong> when running? You used the system Python, not the venv. Always run with <code>./.venv/bin/python main.py</code> (or <code>source .venv/bin/activate</code> first).</p>
+  </div>
+
+  <p><strong>Primary sources to read (10 min):</strong> <a href="https://devops.gheware.com/blog/posts/langchain-expression-language-lcel-guide-2026.html">LCEL Complete Guide (2026)</a> — the pipe model; and the <a href="https://docs.langchain.com/oss/python/integrations/chat/google_generative_ai">ChatGoogleGenerativeAI docs</a> — how Gemini plugs into LangChain.</p>
+  <p>Reference: <a href="../reference/glossary.html">LangChain Core Concepts glossary</a> · Next: <em>Retrieval — answering over your own docs</em>.</p>
+
+  <div class="reminder">
+    <strong>Ask me anything.</strong> Your teacher (this agent) can re-explain any part, generate more example chains, or help debug <code>main.py</code>. Just ask.
+  </div>
+</main>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

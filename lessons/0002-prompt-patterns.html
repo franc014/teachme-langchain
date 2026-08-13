@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesson 0002 — Prompt Patterns: Few-shot & Context</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<main>
+  <span class="eyebrow">Lesson 0002</span>
+  <h1>Prompt Patterns: Few-shot &amp; Context</h1>
+  <p class="subtitle">Two patterns that turn a bare prompt into a focused support assistant: worked examples, and a slot for retrieved docs.</p>
+
+  <div class="callout">
+    <span class="label">Why this matters</span>
+    <p>Your goal is a QA assistant that answers <em>from your own docs</em>. Before we wire in retrieval (next lesson), you need two prompt skills: (1) show the model a <strong>few-shot example</strong> so it answers in your style, and (2) reserve a <strong><code>{context}</code> slot</strong> where retrieved text will go. Both live inside the same <code>from_messages([...])</code> list you already know.</p>
+  </div>
+
+  <h2>Pattern 1 — Few-shot example</h2>
+  <p>Add an <code>("ai", "...")</code> turn right after a <code>("human", "...")</code> turn. It's a worked example: input → ideal output. The model imitates that style on the real question.</p>
+
+  <h2>Pattern 2 — The <code>{context}</code> slot</h2>
+  <p>Reserve a placeholder in the final human message for retrieved document text. RAG will fill it later; for now we fill it by hand to see the shape.</p>
+
+  <h2>The code</h2>
+  <p>Already saved in <code>project/prompts_demo.py</code>. Note: <code>prompt.invoke(...)</code> only <strong>fills the template</strong> — no model call, no API key.</p>
+  <pre><code>from langchain_core.prompts import ChatPromptTemplate
+
+prompt = ChatPromptTemplate.from_messages([
+    ("system", "You are a support assistant. Answer ONLY from the context. Be concise."),
+    # few-shot example: shows the desired style
+    ("human", "What is the refund window?"),
+    ("ai",    "The refund window is 30 days from the date of purchase."),
+    # real query, with a slot for retrieved docs
+    ("human", "Context:\n{context}\n\nQuestion: {question}"),
+])
+
+rendered = prompt.invoke({
+    "context": "Our policy: items may be returned within 30 days of purchase for a full refund.",
+    "question": "How long do I have to return an item?",
+})
+
+for msg in rendered.to_messages():
+    print(f"[{msg.type.upper()}] {msg.content}")</code></pre>
+
+  <div class="callout">
+    <span class="label">Run it (no key needed)</span>
+    <p>This lesson is key-free — <code>invoke()</code> never touches the network. From <code>project/</code>:</p>
+    <pre><code>./.venv/bin/python prompts_demo.py</code></pre>
+    <p>You'll see four messages printed: the system instruction, the example Q&amp;A, and the final human message with the context filled in. That's exactly what the model will receive in the next lesson.</p>
+  </div>
+
+  <h2>Check your understanding</h2>
+  <p>No key needed — just recall.</p>
+
+  <div class="quiz">
+    <script type="application/json">
+    {
+      "q": "In a few-shot prompt, what does adding an (ai, ...) turn after a (human, ...) turn do?",
+      "options": ["Deletes the system message", "Shows the model a worked example to imitate", "Calls the model immediately", "Switches to a different model"],
+      "answer": 1,
+      "explain": "It demonstrates the desired input->output style so the model imitates it on the real query."
+    }
+    </script>
+  </div>
+
+  <div class="quiz">
+    <script type="application/json">
+    {
+      "q": "Does prompt.invoke({...}) call the LLM?",
+      "options": ["Yes, it calls the model", "No, it only fills the template", "It saves the prompt to disk", "It fine-tunes the model"],
+      "answer": 1,
+      "explain": "invoke() renders the template into messages. No network/API call happens until you run the full chain."
+    }
+    </script>
+  </div>
+
+  <div class="quiz">
+    <script type="application/json">
+    {
+      "q": "What is the {context} slot for in the support assistant prompt?",
+      "options": ["The user's display name", "Retrieved document text for RAG", "Your API key value", "The model temperature"],
+      "answer": 1,
+      "explain": "It is a placeholder that retrieval will fill with text pulled from your own docs."
+    }
+    </script>
+  </div>
+
+  <h2>What you just built</h2>
+  <p>You can now shape a model's behavior with examples and reserve a context slot for retrieved data — without spending a single API call. Next lesson we connect a <strong>retriever</strong> to fill that <code>{context}</code> slot automatically: real RAG over your own documents.</p>
+
+  <hr class="div">
+  <p><strong>Primary source to read (8 min):</strong> <a href="https://docs.langchain.com/oss/python/langchain/prompts">LangChain Prompt Templates docs</a> — few-shot, partial variables, and message construction.</p>
+  <p>Reference: <a href="../reference/glossary.html">Core Concepts glossary</a> (see "Building prompts: from_messages") · Previous: <a href="0001-your-first-langchain-chain.html">Lesson 0001 — First Chain</a></p>
+
+  <div class="reminder">
+    <strong>Ask me anything.</strong> Your teacher (this agent) can add more few-shot examples, explain <code>MessagesPlaceholder</code> for chat history, or preview the RAG lesson. Just ask.
+  </div>
+</main>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

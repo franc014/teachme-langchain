@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LangChain Core Concepts — Reference</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<main>
+  <span class="eyebrow">Reference</span>
+  <h1>LangChain Core Concepts</h1>
+  <p class="subtitle">The compressed vocabulary for this course. Every lesson assumes you know these. Print this out.</p>
+
+  <h2>The seven primitives</h2>
+  <table>
+    <tr><th>Concept</th><th>What it is</th><th>When you need it</th></tr>
+    <tr>
+      <td><strong>Runnable</strong></td>
+      <td>The universal interface. Anything chainable implements <code>.invoke()</code>, <code>.stream()</code>, <code>.batch()</code>.</td>
+      <td>Always. Prompts, models, parsers, retrievers, and your own functions are all Runnables.</td>
+    </tr>
+    <tr>
+      <td><strong>LCEL</strong></td>
+      <td>LangChain Expression Language — composing Runnables with the pipe operator <code>|</code>.</td>
+      <td>Any time you connect steps. Replaces deprecated <code>LLMChain</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>Prompt</strong></td>
+      <td>A template with slots, e.g. <code>ChatPromptTemplate</code>.</td>
+      <td>Every app. You feed variables in; it produces messages.</td>
+    </tr>
+    <tr>
+      <td><strong>Model</strong></td>
+      <td>A chat model (<code>ChatOpenAI</code>, <code>ChatAnthropic</code>, <code>ChatGoogleGenerativeAI</code>…) wrapped as a Runnable.</td>
+      <td>Whenever you call an LLM.</td>
+    </tr>
+    <tr>
+      <td><strong>Output Parser</strong></td>
+      <td>Turns model output into a clean type (<code>StrOutputParser</code>, Pydantic).</td>
+      <td>When you need structured/clean output, not raw text.</td>
+    </tr>
+    <tr>
+      <td><strong>Retriever</strong></td>
+      <td>Fetches relevant docs from a vector store for a query.</td>
+      <td>RAG — answering over your own data.</td>
+    </tr>
+    <tr>
+      <td><strong>Tool</strong></td>
+      <td>A Python function the model can call (via <code>@tool</code>).</td>
+      <td>Agents — letting the model take actions / fetch live data.</td>
+    </tr>
+  </table>
+
+  <h2>The agent loop (your end goal)</h2>
+  <div class="callout">
+    <span class="label">Mental model</span>
+    <p>An <strong>agent = model + harness</strong>. The model is called in a loop: it either responds, or emits <em>tool calls</em>. You run the tools, send the results back as <code>ToolMessage</code>s, and repeat until the task is done.</p>
+  </div>
+  <p>Sequence: <code>user message → model → (tool_calls?) → run tools → ToolMessage → model → … → final answer</code></p>
+
+  <h2>Package map</h2>
+  <table>
+    <tr><th>Package</th><th>Purpose</th></tr>
+    <tr><td><code>langchain-core</code></td><td>Foundations: Runnable, messages, prompts, the model interface.</td></tr>
+    <tr><td><code>langchain</code></td><td>Higher-level pieces incl. <code>create_agent</code>.</td></tr>
+    <tr><td><code>langchain-openai</code> / <code>langchain-anthropic</code> / <code>langchain-google-genai</code></td><td>Provider integrations (install the one you use). Gemini uses <code>ChatGoogleGenerativeAI</code> + <code>GOOGLE_API_KEY</code>.</td></tr>
+    <tr><td><code>langchain-community</code></td><td>Many third-party integrations (loaders, vector stores).</td></tr>
+    <tr><td><code>langgraph</code></td><td>Stateful, multi-step agent orchestration (later).</td></tr>
+    <tr><td><code>langsmith</code></td><td>Tracing &amp; evaluation (optional, recommended).</td></tr>
+  </table>
+
+  <h2>Building prompts: <code>from_messages</code></h2>
+  <p><code>ChatPromptTemplate.from_messages([...])</code> takes a list of message specs and returns one prompt. The common form is a list of <strong>tuples</strong> <code>(role, content)</code> — <em>not</em> dicts:</p>
+  <pre><code>ChatPromptTemplate.from_messages([
+    ("system", "You are a helpful assistant."),
+    ("human",  "{question}"),
+])</code></pre>
+  <ul>
+    <li><code>"system"</code> → <code>SystemMessage</code>, <code>"human"</code> → <code>HumanMessage</code>.</li>
+    <li>The tuple is positional: item 0 = role, item 1 = text. A dict form <code>{"role":..., "content":...}</code> also works.</li>
+    <li><code>{question}</code> is a template variable filled at <code>.invoke({"question": ...})</code> — not a Python f-string.</li>
+    <li>Adjacent string literals concatenate automatically: <code>"a " "b"</code> is one string.</li>
+  </ul>
+
+  <h2>Feeding multiple inputs: RunnableParallel</h2>
+  <p>A plain <code>prompt | model | parser</code> takes one input. To feed a prompt that needs BOTH retrieved context and the original question, start the chain with a <strong>dict of Runnables</strong> — that is a <code>RunnableParallel</code>:</p>
+  <pre><code>{"context": retriever | format_docs, "question": RunnablePassthrough()}</code></pre>
+  <ul>
+    <li>On <code>.invoke(x)</code>, LCEL sends <code>x</code> to every branch at once and collects results into a dict: <code>{"context": "...", "question": "..."}</code>.</li>
+    <li>The prompt template then consumes that dict via its <code>{context}</code> / <code>{question}</code> slots.</li>
+    <li><code>RunnablePassthrough()</code> returns its input unchanged — used here to carry the original question forward (otherwise it would be lost after retrieval).</li>
+  </ul>
+
+  <h2>Message types</h2>
+  <table>
+    <tr><th>Role</th><th>Class</th><th>Use</th></tr>
+    <tr><td>system</td><td><code>SystemMessage</code></td><td>Instructions / persona.</td></tr>
+    <tr><td>human</td><td><code>HumanMessage</code></td><td>The user's input.</td></tr>
+    <tr><td>ai</td><td><code>AIMessage</code></td><td>Model output (may contain <code>tool_calls</code>).</td></tr>
+    <tr><td>tool</td><td><code>ToolMessage</code></td><td>Result of a tool call, sent back to the model.</td></tr>
+  </table>
+
+  <hr class="div">
+  <div class="reminder">
+    <strong>Stuck?</strong> Ask the agent (your teacher) any follow-up. It can clarify, re-explain, or generate more examples.
+  </div>
+</main>
+</body>
+</html>
