@@ -23,6 +23,7 @@
     <li><strong>Approve</strong> → <code>agent.invoke(Command(resume=True), config)</code> runs the tool.</li>
     <li><strong>Deny</strong> → inject a denial as the tool's result via <code>update_state(..., as_node="tools")</code>; the tool never runs.</li>
   </ul>
+  <p>In the demo below, a real human makes that approve/deny decision live from the console: the script prints the planned call and waits for your <code>y</code>/<code>n</code> via <code>input()</code>. That is the actual human-in-the-loop.</p>
 
   <h2>The code</h2>
   <p>Saved in <code>project/agent_with_hitl.py</code>.</p>
@@ -46,31 +47,44 @@ agent = create_agent(
     interrupt_before=["tools"],   # <-- pause before any tool
 )
 
-config = {"configurable": {"thread_id": "hitl-1"}}
-paused = agent.invoke({"messages":[{"role":"user",
-    "content":"Look up order A123."}]}, config)
+config = {"configurable": {"thread_id": "hitl-console"}}
 
-plan = paused["messages"][-1].tool_calls   # inspect the planned call
-print("PLANNED:", plan)
+question = input("Your question: ").strip()
+if not question:
+    question = "Look up order A123."
 
-# APPROVE
-approved = agent.invoke(Command(resume=True), config)
+# First step may pause (the graph stops before the tool).
+result = agent.invoke({"messages":[{"role":"user","content":question}]}, config)
 
-# DENY (tool never runs; model sees a denial result)
-ai = paused["messages"][-1]
-tcid = ai.tool_calls[0]["id"]
-agent.update_state(
-    config,
-    {"messages":[ToolMessage(content="Denied by operator.", tool_call_id=tcid)]},
-    as_node="tools",
-)
-denied = agent.invoke(None, config)</code></pre>
+# While the graph is paused before a tool, ask a HUMAN at the console.
+while True:
+    state = agent.get_state(config)
+    if state.next != ("tools",):
+        break  # graph finished
+
+    ai = result["messages"][-1]
+    plan = ai.tool_calls or ai.additional_kwargs.get("function_call")
+    print("Planned tool call:", plan)
+    choice = input("Approve this action? [y/n] ").strip().lower()
+
+    if choice == "y":
+        print("-> approved, running tool...")
+        result = agent.invoke(Command(resume=True), config)
+    else:
+        print("-> denied.")
+        tcid = ai.tool_calls[0]["id"] if ai.tool_calls else ai.additional_kwargs["function_call"].get("id")
+        agent.update_state(config,
+            {"messages":[ToolMessage(content="Denied by operator.", tool_call_id=tcid)]},
+            as_node="tools")
+        result = agent.invoke(None, config)
+
+print("ASSISTANT:", result["messages"][-1].content)</code></pre>
 
   <div class="callout">
     <span class="label">Run it (needs your key)</span>
     <p>From <code>project/</code>:</p>
     <pre><code>./.venv/bin/python agent_with_hitl.py</code></pre>
-    <p>Expected: the <strong>approve</strong> branch returns the real order status; the <strong>deny</strong> branch returns a message that the request was denied, with the tool never executing.</p>
+    <p>Expected: the agent pauses and prints <code>Planned tool call:</code>, then asks <code>Approve this action? [y/n]</code> at the console. Type <code>y</code> and it runs the tool and returns the real order status; type <code>n</code> and it injects a denial so the tool never executes and the model reports the request was denied. This is a genuine human-in-the-loop, driven by <code>input()</code>.</p>
     <p><strong>Key:</strong> <code>GROQ_API_KEY</code> (free from <a href="https://console.groq.com/keys">console.groq.com</a>) in <code>project/.env</code>.</p>
   </div>
 

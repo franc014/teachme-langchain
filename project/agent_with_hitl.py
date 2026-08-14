@@ -56,32 +56,39 @@ if __name__ == "__main__":
         interrupt_before=["tools"],  # pause BEFORE executing any tool
     )
 
-    # --- APPROVE path ---
-    cfg_approve = {"configurable": {"thread_id": "approve-1"}}
-    paused = agent.invoke(
-        {"messages": [{"role": "user", "content": "Look up order A123."}]},
-        cfg_approve,
-    )
-    print("PLANNED TOOL CALL:", _plan(paused["messages"][-1]))
-    # Human approves -> resume; the tool now executes.
-    approved = agent.invoke(Command(resume=True), cfg_approve)
-    print("APPROVED RESULT:", _text(approved["messages"][-1].content))
+    config = {"configurable": {"thread_id": "hitl-console"}}
 
-    # --- DENY path ---
-    cfg_deny = {"configurable": {"thread_id": "deny-1"}}
-    paused = agent.invoke(
-        {"messages": [{"role": "user", "content": "Look up order A123."}]},
-        cfg_deny,
-    )
-    ai = paused["messages"][-1]
-    print("\nPLANNED TOOL CALL:", _plan(ai))
-    # Human denies -> inject a denial as the tool's result; the tool never runs.
-    tool_call_id = (ai.tool_calls[0]["id"] if ai.tool_calls
-                    else ai.additional_kwargs["function_call"].get("id"))
-    agent.update_state(
-        cfg_deny,
-        {"messages": [ToolMessage(content="Denied by operator.", tool_call_id=tool_call_id)]},
-        as_node="tools",
-    )
-    denied = agent.invoke(None, cfg_deny)
-    print("DENIED RESULT:", _text(denied["messages"][-1].content))
+    question = input("Your question: ").strip()
+    if not question:
+        question = "Look up order A123."
+
+    # First step may already pause (the graph stops before the tool).
+    result = agent.invoke({"messages": [{"role": "user", "content": question}]}, config)
+
+    # Loop: while the graph is paused before a tool, ask a HUMAN at the console.
+    while True:
+        state = agent.get_state(config)
+        if state.next != ("tools",):
+            break  # graph finished -> no pending tool call
+
+        ai = result["messages"][-1]
+        plan = ai.tool_calls or ai.additional_kwargs.get("function_call")
+        print("\nPlanned tool call:", plan)
+        choice = input("Approve this action? [y/n] ").strip().lower()
+
+        if choice == "y":
+            print("-> approved, running tool...")
+            result = agent.invoke(Command(resume=True), config)
+        else:
+            print("-> denied.")
+            # Inject a denial as the tool's result; the tool never runs.
+            tool_call_id = (ai.tool_calls[0]["id"] if ai.tool_calls
+                            else ai.additional_kwargs["function_call"].get("id"))
+            agent.update_state(
+                config,
+                {"messages": [ToolMessage(content="Denied by operator.", tool_call_id=tool_call_id)]},
+                as_node="tools",
+            )
+            result = agent.invoke(None, config)
+
+    print("\nASSISTANT:", _text(result["messages"][-1].content))

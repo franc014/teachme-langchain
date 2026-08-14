@@ -106,6 +106,49 @@
     <tr><td>tool</td><td><code>ToolMessage</code></td><td>Result of a tool call, sent back to the model.</td></tr>
   </table>
 
+  <h2>LangGraph (the engine under create_agent)</h2>
+  <p>The orchestration library <code>create_agent</code> is built on. You define an app as a <strong>graph</strong>: <strong>nodes</strong> (steps) connected by <strong>edges</strong> (flow). A graph expresses loops and branching — exactly what an agent needs (think → call tool → observe → think again). Inspecting a real agent shows:</p>
+  <svg class="lg-graph" viewBox="0 0 760 280" role="img" aria-labelledby="lg-title lg-desc">
+    <title id="lg-title">LangGraph agent flow</title>
+    <desc id="lg-desc">The agent is a graph: __start__ flows to the model (LLM) node, which either finishes (__end__) or calls the tools node and loops back to the model with the result.</desc>
+    <defs>
+      <marker id="lg-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path class="lg-arrow-head" d="M0,0 L10,5 L0,10 z"/>
+      </marker>
+    </defs>
+
+    <!-- edges -->
+    <path class="lg-edge" marker-end="url(#lg-arrow)" d="M160,150 L213,150"/>
+    <path class="lg-edge" marker-end="url(#lg-arrow)" d="M347,150 L453,150"/>
+    <path class="lg-edge" marker-end="url(#lg-arrow)" d="M280,125 C 380,45 540,45 618,125"/>
+    <path class="lg-edge" marker-end="url(#lg-arrow)" d="M520,175 C 460,255 340,255 282,175"/>
+
+    <!-- edge labels -->
+    <text class="lg-label" x="400" y="140" text-anchor="middle">tool call</text>
+    <text class="lg-label" x="450" y="58" text-anchor="middle">done (no tool call)</text>
+    <text class="lg-label" x="400" y="250" text-anchor="middle">result / observe</text>
+
+    <!-- nodes -->
+    <rect class="lg-node lg-start" x="30" y="125" width="130" height="50" rx="10"/>
+    <text class="lg-title" x="95" y="150" text-anchor="middle" dominant-baseline="central">__start__</text>
+
+    <rect class="lg-node lg-model" x="215" y="125" width="130" height="50" rx="10"/>
+    <text class="lg-title" x="280" y="150" text-anchor="middle" dominant-baseline="central">model</text>
+
+    <rect class="lg-node lg-tools" x="455" y="125" width="130" height="50" rx="10"/>
+    <text class="lg-title" x="520" y="150" text-anchor="middle" dominant-baseline="central">tools</text>
+
+    <rect class="lg-node lg-end" x="620" y="125" width="130" height="50" rx="10"/>
+    <text class="lg-title" x="685" y="150" text-anchor="middle" dominant-baseline="central">__end__</text>
+  </svg>
+  <p class="lg-caption"><strong>Nodes:</strong> <code>__start__</code> &rarr; <code>model</code> (the LLM) &rarr; <code>tools</code> &rarr; <code>__end__</code>. The <code>tools &rarr; model</code> edge is the <em>agent loop</em>; <code>model &rarr; __end__</code> is taken when no tool call is needed.</p>
+  <ul>
+    <li><strong>What is "the agent"?</strong> Not the LLM alone. The agent is the <em>whole compiled graph</em> (a <code>CompiledStateGraph</code> that <code>create_agent</code> returns). The LLM is just one node (<code>model</code>); the tools are another (<code>tools</code>). The <code>tools -&gt; model</code> edge is the <strong>agent loop</strong> — that loop is what makes it an agent, not a one-shot chain.</li>
+    <li><strong>State:</strong> the graph carries a <code>state</code> (the <code>messages</code> list) through every node. A <strong>checkpointer</strong> saves that state between invocations — that is Memory (next section).</li>
+    <li><strong>Control flow:</strong> <code>interrupt_before=["tools"]</code> pauses at the <code>model -&gt; tools</code> edge (human-in-the-loop, below); <code>Command(resume=True)</code> continues the loop.</li>
+    <li><code>create_agent</code> is a shortcut that builds this graph for you. Later you can define your own nodes/edges directly for custom behavior.</li>
+  </ul>
+
   <h2>Memory: checkpointer + thread_id</h2>
   <p>Because <code>create_agent</code> returns a LangGraph graph, conversation memory is added with a <strong>checkpointer</strong> plus a <strong>thread_id</strong>:</p>
   <pre><code>agent = create_agent(..., checkpointer=MemorySaver())
@@ -133,6 +176,22 @@ agent.update_state(config,
     <li>Resuming with <code>Command(resume=True)</code> proceeds and runs the tool.</li>
     <li>To <strong>deny</strong>, inject a denial <code>ToolMessage</code> via <code>update_state(..., as_node="tools")</code> — the tool is skipped and the model sees the denial.</li>
   </ul>
+
+  <h2>Python type hints (<code>-&gt;</code> and <code>:</code>)</h2>
+  <p>In a function signature like <code>def search_faq(question: str) -&gt; str:</code>:</p>
+  <ul>
+    <li><code>question: str</code> — the <strong>parameter</strong> <code>question</code> is annotated as a <code>str</code> (string).</li>
+    <li><code>-&gt; str</code> — the <strong>return value</strong> is annotated as a <code>str</code>.</li>
+  </ul>
+  <p>These are <em>hints</em>, not enforced by Python at runtime (you could return something else and it wouldn't complain). But with LangChain's <code>@tool</code> decorator they are load-bearing: the hints are read to build the tool's JSON <strong>schema</strong> sent to the model. So <code>question: str</code> tells the LLM "this tool takes one text argument named <code>question</code>," and that's how the agent knows to call <code>search_faq({"question": "refund policy"})</code>. The <code>-&gt; str</code> mainly documents the output type.</p>
+
+  <h2><code>if __name__ == "__main__":</code></h2>
+  <p>Python's "run this only when launched directly" guard. Every file has a hidden variable <code>__name__</code>:</p>
+  <ul>
+    <li>Run as a script (<code>python agent_with_memory.py</code>) → <code>__name__</code> becomes <code>"__main__"</code>, so the indented block runs.</li>
+    <li>Imported by another file (<code>import agent_with_memory</code>) → <code>__name__</code> becomes the module name (e.g. <code>"agent_with_memory"</code>), so the block does <em>not</em> run.</li>
+  </ul>
+  <p>In our demos, the top of the file <em>defines</em> the tools/agent/helpers, and the code under this guard is the actual <strong>demo run</strong> (check the API key, call <code>.invoke</code>, print). That way the file is both runnable on its own and safely importable without the demo auto-firing.</p>
 
   <hr class="div">
   <div class="reminder">

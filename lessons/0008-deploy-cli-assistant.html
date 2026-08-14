@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesson 0008 — Deploy: CLI Assistant</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<main>
+  <span class="eyebrow">Lesson 0008</span>
+  <h1>Deploy: A Runnable Support Assistant</h1>
+  <p class="subtitle">Combine everything into one app you can actually talk to — retrieval, tools, memory, and streaming.</p>
+
+  <div class="callout">
+    <span class="label">Why this matters</span>
+    <p>Lessons 0003–0007 built the pieces. This lesson wires them into a single <strong>chat app</strong> you run from the terminal. It's the simplest real "deployment": a process the user (or another service) talks to. From here, the jump to a web API is small.</p>
+  </div>
+
+  <h2>The shape</h2>
+  <p>One agent with three tools, a checkpointer for memory, and a loop that reads your typing and streams the reply:</p>
+  <ul>
+    <li><code>search_faq</code> — RAG over your FAQ (Cohere embeddings).</li>
+    <li><code>get_order_status</code> / <code>check_refund_eligibility</code> — action tools.</li>
+    <li><code>checkpointer=MemorySaver()</code> + a fixed <code>thread_id</code> = the agent remembers the whole session.</li>
+    <li><code>agent.stream(..., stream_mode="messages")</code> prints tokens as they arrive.</li>
+  </ul>
+
+  <h2>The code</h2>
+  <p>Saved in <code>project/support_assistant.py</code> (excerpt — the agent + chat loop):</p>
+  <pre><code>agent = create_agent(
+    model=ChatOpenAI(model="qwen/qwen3.6-27b",
+                     base_url="https://api.groq.com/openai/v1",
+                     api_key=os.getenv("GROQ_API_KEY"), temperature=0),
+    tools=[search_faq, get_order_status, check_refund_eligibility],
+    system_prompt="You are a customer support assistant. Use search_faq ...",
+    checkpointer=MemorySaver(),
+)
+CONFIG = {"configurable": {"thread_id": "cli-session"}}
+
+while True:
+    user_input = input("You: ")
+    if user_input.lower() in ("exit", "quit"):
+        break
+    print("Assistant: ", end="", flush=True)
+    for chunk, _ in agent.stream(
+        {"messages":[{"role":"user","content":user_input}]}, CONFIG,
+        stream_mode="messages"):
+        if getattr(chunk,"type",None)=="AIMessageChunk" and chunk.content:
+            print(chunk.content, end="", flush=True)
+    print()</code></pre>
+
+  <div class="callout">
+    <span class="label">Run it</span>
+    <p>From <code>project/</code>:</p>
+    <pre><code>./.venv/bin/python support_assistant.py</code></pre>
+    <p>Needs <code>GROQ_API_KEY</code> (chat) and <code>COHERE_API_KEY</code> (retriever embeddings) in <code>.env</code>. Try: <em>"What is the refund policy?"</em> then <em>"What about order A123?"</em> — it should remember A123 from the earlier turn.</p>
+  </div>
+
+  <h2>From here to production</h2>
+  <ul>
+    <li><strong>Web API:</strong> wrap the same agent in <strong>FastAPI</strong> — one <code>/chat</code> endpoint that calls <code>agent.invoke</code>/<code>stream</code> with a <code>thread_id</code> from the request. The CLI loop becomes an HTTP handler.</li>
+    <li><strong>Real tools:</strong> replace the mock order/refund functions with calls to your actual orders/refund systems (the <code>@tool</code> body is the only thing that changes).</li>
+    <li><strong>Durable memory:</strong> <code>MemorySaver</code> is in-memory and resets when the process exits. For persistence across restarts, use a database-backed checkpointer (e.g. a Postgres/<code>Redis</code> saver from LangGraph).</li>
+    <li><strong>Safety:</strong> add the human-in-the-loop gate from Lesson 0007 before any risky tool.</li>
+  </ul>
+
+  <h2>Check your understanding</h2>
+
+  <div class="quiz">
+    <script type="application/json">
+    {
+      "q": "The CLI app combines which capabilities into one agent?",
+      "options": ["Only chat", "Retrieval (RAG) + action tools + memory + streaming", "Only embeddings", "Only a web server"],
+      "answer": 1,
+      "explain": "It wraps search_faq (RAG), order/refund tools, a checkpointer for memory, and streams the reply."
+    }
+    </script>
+  </div>
+
+  <div class="quiz">
+    <script type="application/json">
+    {
+      "q": "In the chat loop, why do we only print AIMessageChunk text?",
+      "options": ["To hide the model", "To avoid printing raw tool-result chunks in the chat", "Because streaming requires it", "To save tokens"],
+      "answer": 1,
+      "explain": "Tool-result chunks would dump FAQ/order text mid-chat; filtering to AIMessageChunk keeps a clean assistant reply."
+    }
+    </script>
+  </div>
+
+  <div class="quiz">
+    <script type="application/json">
+    {
+      "q": "MemorySaver keeps memory only while the process runs. For memory across restarts you need...",
+      "options": ["A bigger model", "A database-backed checkpointer", "More tools", "A different system prompt"],
+      "answer": 1,
+      "explain": "In-memory state is lost on exit; a DB-backed checkpointer (Postgres/Redis) persists conversations."
+    }
+    </script>
+  </div>
+
+  <h2>You built the whole assistant</h2>
+  <p>From a first chain (0001) to a deployed, memory-bearing, retrieval-and-action agent with streaming (0008) — that's the full arc of a support/QA assistant. The next moves are optional polish: a web API, real tool backends, durable memory, or going deeper into LangGraph's graph internals.</p>
+
+  <hr class="div">
+  <p><strong>Primary source to read (8 min):</strong> <a href="https://docs.langchain.com/oss/python/langgraph/how-tos/deploy">LangGraph deployment docs</a> — turning an agent into a service.</p>
+  <p>Reference: <a href="../reference/glossary.html">Core Concepts glossary</a> · Previous: <a href="0007-human-in-the-loop.html">Lesson 0007 — Human-in-the-Loop</a></p>
+
+  <div class="reminder">
+    <strong>Ask me anything.</strong> Your teacher (this agent) can turn this CLI into a FastAPI web service, or wire the tools to real APIs. Just ask.
+  </div>
+</main>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

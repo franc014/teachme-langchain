@@ -57,9 +57,21 @@
 - Groq is OpenAI-compatible: `from langchain_openai import ChatOpenAI`; `ChatOpenAI(model="llama-3.3-70b-versatile", base_url="https://api.groq.com/openai/v1", api_key=os.getenv("GROQ_API_KEY"), temperature=0)`. `langchain-openai` 1.4.3 already installed.
 - Model options: `llama-3.3-70b-versatile` (best quality/tool use), `llama-3.1-8b-instant` (fast/cheap), `gemma2-9b-it` (Google's open model).
 - GOTCHA (2026-08-13): `llama-3.3-70b-versatile` on Groq has a MULTI-TOOL bug — single tool works, but with 2+ tools it emits the legacy `<function=name{...}` format and Groq rejects it ("Failed to call a function... tool_use_failed"). `gemma2-9b-it` is decommissioned. FIX: use `qwen/qwen3.6-27b` (verified: calls 2 tools correctly, good answers, light on free-tier limits) or `openai/gpt-oss-120b` (best quality). All three lessons (0005-0007) now default to `qwen/qwen3.6-27b`.
+
+## HITL made interactive (console) — 2026-08-13
+- User asked for a REAL human decision from the console (not hardcoded approve/deny). Updated `project/agent_with_hitl.py` to an interactive loop: after `interrupt_before=["tools"]` pauses, print the planned tool call and `input("Approve this action? [y/n] ")`. `y` -> `Command(resume=True)`; `n` -> `update_state(... denial ..., as_node="tools")`. Loop on `agent.get_state(config).next == ("tools",)` so multiple sequential tool calls each get a human prompt.
+- Verified both paths via piped input: `printf "Look up order A123\ny\n"` -> ran tool + returned status; `printf "...\nn\n"` -> denied, tool skipped.
+- Lesson 0007 HTML updated: code snippet + run note + idea section now show the live console interaction.
 - GOTCHA: **Groq has NO embeddings API.** Lesson 0005's `search_faq` retriever still uses `GoogleGenerativeAIEmbeddings` (light usage). If those also hit limits, swap to local `OllamaEmbeddings(model="nomic-embed-text")` (commented alternative in `agent_with_retrieval_tool.py`). 0006/0007 are pure chat/agents -> fully Groq.
 - `GROQ_API_KEY=REPLACE_WITH_YOUR_GROQ_KEY` added to `project/.env` (keep `GOOGLE_API_KEY` for 0005 embeddings).
 - The `_text()` flatten helper still works: Groq returns plain-string `content`; Gemini returned a list of blocks — the `isinstance(content, list)` guard handles both.
+
+## Deploy: CLI assistant (Lesson 0008) — 2026-08-13
+- User chose "finish the assistant" over deeper LangGraph. Built `project/support_assistant.py`: the combined agent (Cohere `search_faq` retriever + get_order_status + check_refund_eligibility) with `checkpointer=MemorySaver()`, wrapped in a terminal chat loop.
+- Streaming via `agent.stream({"messages":[...]}, config, stream_mode="messages")` -> yields `(chunk, meta)`; filter `getattr(chunk,"type",None)=="AIMessageChunk" and chunk.content` to print only assistant text (suppresses tool-result chunks). Verified with Groq key: tokens streamed, memory resolved "A123" across two turns.
+- `thread_id="cli-session"` (fixed) = one in-memory conversation per process. `MemorySaver` resets on exit -> for persistence use a DB-backed checkpointer (Postgres/Redis).
+- Production extensions noted in lesson: FastAPI `/chat` endpoint, real tool backends (swap `@tool` bodies), durable memory, HITL gate from 0007.
+- Full file not run here (needs user's real COHERE_API_KEY); only the streaming loop was verified in isolation.
 
 ## Embeddings swapped to Cohere (2026-08-13)
 - User had a Cohere key; swapped Lesson 0005's retriever embeddings from Google to Cohere so 0005-0007 need NO Google key.

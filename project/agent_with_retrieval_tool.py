@@ -24,14 +24,14 @@ load_dotenv()
 # --- Build the retriever (same as Lesson 0003) -------------------------
 with open("docs/support_faq.txt", encoding="utf-8") as f:
     doc = Document(page_content=f.read())
-chunks = RecursiveCharacterTextSplitter(chunk_size=500, chunk_overlap=50).split_documents([doc])
-# Embeddings come from Cohere (free trial). CohereEmbeddings reads
-# COHERE_API_KEY from the env. A local alternative (no cloud calls) is Ollama:
-#   from langchain_ollama import OllamaEmbeddings
-#   embeddings = OllamaEmbeddings(model="nomic-embed-text")
-embeddings = CohereEmbeddings(model="embed-english-v3.0")
-vectorstore = InMemoryVectorStore.from_documents(chunks, embeddings)
-retriever = vectorstore.as_retriever(search_kwargs={"k": 3})
+    chunks = RecursiveCharacterTextSplitter(chunk_size=500, chunk_overlap=50).split_documents([doc])
+    # Embeddings come from Cohere (free trial). CohereEmbeddings reads
+    # COHERE_API_KEY from the env. A local alternative (no cloud calls) is Ollama:
+    #   from langchain_ollama import OllamaEmbeddings
+    #   embeddings = OllamaEmbeddings(model="nomic-embed-text")
+    embeddings = CohereEmbeddings(model="embed-english-v3.0")
+    vectorstore = InMemoryVectorStore.from_documents(chunks, embeddings)
+    retriever = vectorstore.as_retriever(search_kwargs={"k": 3})
 
 
 # --- Tools ----------------------------------------------------------------

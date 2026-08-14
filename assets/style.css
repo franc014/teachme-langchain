@@ -169,6 +169,18 @@ tr:hover td { background: #fafafa; }
 }
 .reminder strong { color: var(--accent); }
 
+/* LangGraph diagram (glossary) */
+.lg-graph { width: 100%; max-width: 760px; height: auto; margin: 1.2rem 0; display: block; }
+.lg-node { stroke-width: 1.5; }
+.lg-start, .lg-end { fill: #f3f3f0; stroke: var(--muted); }
+.lg-model { fill: var(--accent-soft); stroke: var(--accent); }
+.lg-tools { fill: var(--warn-soft); stroke: var(--warn); }
+.lg-edge { stroke: var(--ink-soft); stroke-width: 1.6; fill: none; }
+.lg-arrow-head { fill: var(--ink-soft); }
+.lg-label { fill: var(--ink-soft); font: 600 12px var(--sans); }
+.lg-title { fill: var(--ink); font: 700 13px var(--sans); }
+.lg-caption { font-size: 0.9rem; color: var(--ink-soft); margin: 0.4rem 0 0; }
+
 hr.div { border: none; border-top: 1px solid var(--border); margin: 2.5rem 0; }
 
 @media print {
